@@ -29,8 +29,8 @@ targets:
         CFBundleName: Switchboard
         CFBundleIdentifier: com.mattmilliken.switchboard
         CFBundleIconFile: AppIcon
-        CFBundleVersion: '3'
-        CFBundleShortVersionString: '0.2.0'
+        CFBundleVersion: '4'
+        CFBundleShortVersionString: '0.3.0'
         NSAccessibilityUsageDescription: Switchboard needs Accessibility access to list and switch between your open windows.
         NSAppleEventsUsageDescription: Switchboard uses Apple Events to switch tabs in Chrome, Safari, Terminal, Brave, and Edge.
         NSHumanReadableCopyright: Copyright © 2026 Matt Milliken. All rights reserved.
