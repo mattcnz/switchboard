@@ -13,6 +13,7 @@ struct SwitchItem: Identifiable, Hashable, @unchecked Sendable {
     let icon: NSImage?
     let pid: pid_t?
     let axWindow: AXUIElement?
+    let axTab: AXUIElement?
     // Stable across relaunches and tab reorders, unlike `id` (which carries
     // volatile pids/CFHashes/tab indexes). Used for recency ranking.
     let recencyKey: String
@@ -34,6 +35,7 @@ struct SwitchItem: Identifiable, Hashable, @unchecked Sendable {
         icon: NSImage?,
         pid: pid_t?,
         axWindow: AXUIElement?,
+        axTab: AXUIElement? = nil,
         recencyKey: String? = nil,
         subtitle: String? = nil,
         cgWindowID: CGWindowID? = nil,
@@ -47,6 +49,7 @@ struct SwitchItem: Identifiable, Hashable, @unchecked Sendable {
         self.icon = icon
         self.pid = pid
         self.axWindow = axWindow
+        self.axTab = axTab
         self.recencyKey = recencyKey ?? id
         self.subtitle = subtitle
         self.cgWindowID = cgWindowID

@@ -75,45 +75,45 @@ actor WindowScanner: SwitchItemSource {
         let windows = switchableWindows(windows(for: axApp))
         guard !windows.isEmpty else { return [] }
 
+        return windows.map { item(for: $0, in: app) }
+    }
+
+    nonisolated static func item(for window: AXUIElement, in app: NSRunningApplication) -> SwitchItem {
+        let pid = app.processIdentifier
         let icon = app.icon
         let appName = app.localizedName ?? "Unknown"
         let bundleID = app.bundleIdentifier
+        var titleRef: CFTypeRef?
+        _ = AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &titleRef)
+        // Empty titles happen on Electron apps whose AX tree populates
+        // lazily — fall back to the app name rather than hiding the window.
+        let axTitle = (titleRef as? String) ?? ""
+        let title = axTitle.isEmpty ? appName : axTitle
 
-        var items: [SwitchItem] = []
-        for window in windows {
-            var titleRef: CFTypeRef?
-            _ = AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &titleRef)
-            // Empty titles happen on Electron apps whose AX tree populates
-            // lazily — fall back to the app name rather than hiding the window.
-            let axTitle = (titleRef as? String) ?? ""
-            let title = axTitle.isEmpty ? appName : axTitle
+        // Minimized windows stay searchable — WindowActivator restores
+        // them on selection. Skipping them made Dock-minimized windows
+        // unfindable, which reads as "search is broken".
+        var minimizedRef: CFTypeRef?
+        let isMinimized = AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimizedRef) == .success
+            && (minimizedRef as? Bool) == true
 
-            // Minimized windows stay searchable — WindowActivator restores
-            // them on selection. Skipping them made Dock-minimized windows
-            // unfindable, which reads as "search is broken".
-            var minimizedRef: CFTypeRef?
-            let isMinimized = AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimizedRef) == .success
-                && (minimizedRef as? Bool) == true
-
-            let id = "win:\(pid):\(CFHash(window))"
-            let windowID = cgWindowID(for: window)
-            items.append(SwitchItem(
-                id: id,
-                kind: .window,
-                appName: appName,
-                appBundleID: bundleID,
-                title: title,
-                icon: icon,
-                pid: pid,
-                axWindow: window,
-                recencyKey: RecencyKey.window(
-                    bundleID: bundleID, appName: appName, title: title, cgWindowID: windowID
-                ),
-                subtitle: isMinimized ? "Minimized" : nil,
-                cgWindowID: windowID
-            ))
-        }
-        return items
+        let id = "win:\(pid):\(CFHash(window))"
+        let windowID = cgWindowID(for: window)
+        return SwitchItem(
+            id: id,
+            kind: .window,
+            appName: appName,
+            appBundleID: bundleID,
+            title: title,
+            icon: icon,
+            pid: pid,
+            axWindow: window,
+            recencyKey: RecencyKey.window(
+                bundleID: bundleID, appName: appName, title: title, cgWindowID: windowID
+            ),
+            subtitle: isMinimized ? "Minimized" : nil,
+            cgWindowID: windowID
+        )
     }
 
     // Apps list popups as AX windows too — Chrome's find bar and "Open this

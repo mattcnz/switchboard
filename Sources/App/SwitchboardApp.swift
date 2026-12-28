@@ -6,20 +6,16 @@ import ServiceManagement
 @main
 struct SwitchboardApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    @StateObject private var settings = AppSettings.shared
-    @StateObject private var permissionManager = AccessibilityPermissionManager.shared
-    @StateObject private var launchAtLoginManager = LaunchAtLoginManager.shared
 
     var body: some Scene {
-        // No windows — all UI is managed by AppCoordinator.
-        Settings {
-            AppSettingsView(
-                settings: settings,
-                permissionManager: permissionManager,
-                launchAtLoginManager: launchAtLoginManager,
-                screenPermission: .shared
-            )
-        }
+        // AppKit owns the windows so nothing opens automatically at launch.
+        Settings { EmptyView() }
+            .commands {
+                CommandGroup(replacing: .appSettings) {
+                    Button("Settings…") { SettingsWindow.show() }
+                        .keyboardShortcut(",", modifiers: .command)
+                }
+            }
     }
 }
 
@@ -157,7 +153,8 @@ struct AppSettingsView: View {
         Form {
             Section("Shortcut") {
                 KeyboardShortcuts.Recorder("Open Switchboard", name: .toggleSwitchboard)
-                Text("Pick the global shortcut that toggles the palette.")
+                KeyboardShortcuts.Recorder("Cycle recent windows", name: .cycleWindows)
+                Text("Tap to switch back. Hold the modifier and repeat to cycle. Release to switch or press Esc to cancel.")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -170,6 +167,18 @@ struct AppSettingsView: View {
                 Text("Tab sources may prompt for Automation access the first time they are used.")
                     .font(.caption)
                     .foregroundColor(.secondary)
+            }
+
+            Section("Additional tabs") {
+                ForEach([ChromiumBrowser.brave, .edge], id: \.self) { browser in
+                    SourceToggle(name: browser.name, key: browser.preference)
+                }
+                ForEach(TabApplication.allCases, id: \.self) { target in
+                    SourceToggle(name: target.name, key: target.preference)
+                }
+                Text("Brave and Edge use Automation. Other apps must expose their tab bars to Accessibility. Support varies by app version.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Previews") {
@@ -274,11 +283,25 @@ struct AppSettingsView: View {
         }
         .formStyle(.grouped)
         .padding(20)
-        .frame(width: 540)
+        .frame(width: 540, height: 620)
         .onAppear {
             permissionManager.recheck()
             screenPermission.recheck()
             launchAtLoginManager.refresh()
         }
+    }
+}
+
+private struct SourceToggle: View {
+    let name: String
+    @AppStorage private var enabled: Bool
+
+    init(name: String, key: String) {
+        self.name = name
+        _enabled = AppStorage(wrappedValue: false, key)
+    }
+
+    var body: some View {
+        Toggle(name, isOn: $enabled)
     }
 }

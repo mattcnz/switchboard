@@ -2,14 +2,42 @@ import AppKit
 import Foundation
 import OSLog
 
+enum ChromiumBrowser: String {
+    case chrome, brave, edge
+
+    var name: String {
+        switch self {
+        case .chrome: return "Google Chrome"
+        case .brave: return "Brave Browser"
+        case .edge: return "Microsoft Edge"
+        }
+    }
+
+    var bundleID: String {
+        switch self {
+        case .chrome: return "com.google.Chrome"
+        case .brave: return "com.brave.Browser"
+        case .edge: return "com.microsoft.edgemac"
+        }
+    }
+
+    var preference: String { "settings.tabs." + bundleID }
+}
+
 actor ChromeTabSource: SwitchItemSource {
+    let browser: ChromiumBrowser
+
+    init(browser: ChromiumBrowser = .chrome) {
+        self.browser = browser
+    }
+
     private static let logger = Logger(subsystem: "com.mattmilliken.switchboard", category: "ChromeTabSource")
     private var cache: [SwitchItem] = []
     private var lastFetch: Date = .distantPast
     private let cacheTTL: TimeInterval = 30
 
     func snapshot() async -> [SwitchItem] {
-        guard isChromeRunning else { return [] }
+        guard isRunning else { return [] }
         if !cache.isEmpty && Date().timeIntervalSince(lastFetch) < cacheTTL {
             return cache
         }
@@ -18,7 +46,7 @@ actor ChromeTabSource: SwitchItemSource {
     }
 
     func freshSnapshot() async -> [SwitchItem] {
-        guard isChromeRunning else { return [] }
+        guard isRunning else { return [] }
         // Skip when snapshot() just fetched (cold cache) — nothing to refresh.
         if Date().timeIntervalSince(lastFetch) < 1 { return cache }
         await fetchAndCache()
@@ -34,7 +62,7 @@ actor ChromeTabSource: SwitchItemSource {
     // index at activation time. `activate` runs LAST: running it first
     // fronts whichever Chrome window was already on top.
     @discardableResult
-    static func activate(tabID: Int?, windowID: Int, tabIndex: Int, tabTitle: String) -> Bool {
+    static func activate(browser: ChromiumBrowser, tabID: Int?, windowID: Int, tabIndex: Int, tabTitle: String) -> Bool {
         // Two AppleScript landmines here: Chrome returns ids as TEXT, so a
         // bare `id of t is 123` (text vs integer) never matches; and
         // `index of t` on a loop reference errors outright. Fetch each
@@ -59,7 +87,7 @@ actor ChromeTabSource: SwitchItemSource {
         """ } ?? ""
 
         let script = """
-        tell application "Google Chrome"
+        tell application id "\(browser.bundleID)"
         \(idLookup)
             repeat with w in windows
                 if (id of w as text) is "\(windowID)" then
@@ -78,24 +106,24 @@ actor ChromeTabSource: SwitchItemSource {
         var err: NSDictionary?
         let result = AppleScriptRunner.run(script, error: &err)
         if let err {
-            logger.error("Chrome activation failed: \(String(describing: err), privacy: .public)")
+            logger.error("Chromium activation failed: \(String(describing: err), privacy: .public)")
             return false
         }
 
         let marker = result?.stringValue ?? "nil"
         switch marker {
         case let m where m.hasPrefix("ok:id"):
-            logger.debug("Chrome activation result: \(marker, privacy: .public)")
+            logger.debug("Chromium activation result: \(marker, privacy: .public)")
         case "ok:index-fallback":
-            logger.info("Chrome tab id lookup missed; fell back to cached window/index")
+            logger.info("Chromium tab id lookup missed; fell back to cached window/index")
         default:
-            logger.error("Chrome activation could not find tab or window: \(marker, privacy: .public)")
+            logger.error("Chromium activation could not find tab or window: \(marker, privacy: .public)")
             return false
         }
 
         // `set index of w to 1` often fails to actually raise the window in
         // Chrome; finish the job over AX (permission we already hold).
-        raiseWindowViaAX(bundleID: "com.google.Chrome", titlePrefix: tabTitle)
+        raiseWindowViaAX(bundleID: browser.bundleID, titlePrefix: tabTitle)
         return true
     }
 
@@ -135,7 +163,7 @@ actor ChromeTabSource: SwitchItemSource {
         // ASCII 30 = Record Separator, ASCII 31 = Unit Separator.
         // Neither can appear in tab titles or URLs, so parsing is unambiguous.
         let script = """
-        tell application "Google Chrome"
+        tell application id "\(browser.bundleID)"
             set rs to (ASCII character 30)
             set us to (ASCII character 31)
             set output to ""
@@ -165,7 +193,7 @@ actor ChromeTabSource: SwitchItemSource {
             return
         }
 
-        let icon = chromeIcon
+        let icon = browserIcon
         let rs = "\u{1E}"
         let us = "\u{1F}"
         cache = raw
@@ -182,32 +210,32 @@ actor ChromeTabSource: SwitchItemSource {
                 let display = title.isEmpty ? url : title
                 guard !display.isEmpty else { return nil }
                 return SwitchItem(
-                    id: "tab:chrome:\(wid):\(tabIndex):\(tid)",
+                    id: "tab:\(browser.rawValue):\(wid):\(tabIndex):\(tid)",
                     kind: .browserTab,
-                    appName: "Chrome",
-                    appBundleID: "com.google.Chrome",
+                    appName: browser == .chrome ? "Chrome" : browser.name,
+                    appBundleID: browser.bundleID,
                     title: display,
                     icon: icon,
                     pid: nil,
                     axWindow: nil,
-                    recencyKey: RecencyKey.tab(browser: "chrome", url: url, fallback: "tab:chrome:\(tid)"),
+                    recencyKey: RecencyKey.tab(browser: browser.rawValue, url: url, fallback: "tab:\(browser.rawValue):\(tid)"),
                     subtitle: URL(string: url)?.host,
                     isActiveTab: isActiveTab
                 )
             }
-        Self.logger.debug("Loaded \(self.cache.count) Chrome tabs")
+        Self.logger.debug("Loaded \(self.cache.count) \(self.browser.name) tabs")
         lastFetch = Date()
     }
 
-    private var isChromeRunning: Bool {
+    private var isRunning: Bool {
         NSWorkspace.shared.runningApplications.contains {
-            $0.bundleIdentifier == "com.google.Chrome"
+            $0.bundleIdentifier == browser.bundleID
         }
     }
 
-    private var chromeIcon: NSImage? {
+    private var browserIcon: NSImage? {
         NSWorkspace.shared.runningApplications
-            .first { $0.bundleIdentifier == "com.google.Chrome" }?
+            .first { $0.bundleIdentifier == browser.bundleID }?
             .icon
     }
 }

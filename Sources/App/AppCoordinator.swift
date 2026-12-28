@@ -10,6 +10,7 @@ final class AppCoordinator: NSObject {
     private let settings = AppSettings.shared
     private let windowScanner = WindowScanner()
     private let chromeTabSource = ChromeTabSource()
+    private let additionalBrowsers = [ChromiumBrowser.brave, .edge].map { ChromeTabSource(browser: $0) }
     private let safariTabSource = SafariTabSource()
     private let terminalTabSource = TerminalTabSource()
     private let activator = WindowActivator()
@@ -107,7 +108,7 @@ final class AppCoordinator: NSObject {
         let menu = NSMenu()
         menu.delegate = self
 
-        let open = NSMenuItem(title: "Open Palette", action: #selector(openPaletteFromMenu), keyEquivalent: "")
+        let open = NSMenuItem(title: "Open", action: #selector(openFromMenu), keyEquivalent: "")
         open.target = self
         menu.addItem(open)
 
@@ -139,7 +140,7 @@ final class AppCoordinator: NSObject {
         screenPermission.relaunch()
     }
 
-    @objc private func openPaletteFromMenu() {
+    @objc private func openFromMenu() {
         permissionManager.recheck()
         screenPermission.recheck()
         if let panelController, permissionManager.isTrusted {
@@ -158,27 +159,8 @@ final class AppCoordinator: NSObject {
     }
 
     @objc private func openSettingsFromMenu() {
-        let existingWindowNumbers = Set(NSApp.windows.map(\.windowNumber))
-        let opened = NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-        guard opened else {
-            // Fallback: the onboarding window carries a SettingsLink.
-            showOnboarding()
-            return
-        }
-
-        // SwiftUI creates or reveals the Settings window after the action is
-        // dispatched. Wait a turn, then explicitly front that window: an
-        // LSUIElement menu-bar app does not get normal Dock-app ordering.
-        DispatchQueue.main.async {
-            let settingsWindow = NSApp.windows.first {
-                !existingWindowNumbers.contains($0.windowNumber) && $0.isVisible
-            } ?? NSApp.windows.first {
-                $0.title.localizedCaseInsensitiveContains("settings")
-            }
-
-            NSApp.activate(ignoringOtherApps: true)
-            settingsWindow?.makeKeyAndOrderFront(nil)
-        }
+        panelController?.hide()
+        SettingsWindow.show()
     }
 
     // MARK: Hotkey + sources
@@ -206,7 +188,7 @@ final class AppCoordinator: NSObject {
             previewsRequested: { [weak self] in self?.settings.showPreviews ?? false }
         )
         panelController = ctrl
-        hotkeyManager = HotkeyManager { ctrl.toggle() }
+        hotkeyManager = HotkeyManager(panel: ctrl)
     }
 
     private func activeSources() -> [any SwitchItemSource] {
@@ -225,6 +207,12 @@ final class AppCoordinator: NSObject {
             sources.append(terminalTabSource)
         }
 
+        for source in additionalBrowsers where UserDefaults.standard.bool(forKey: source.browser.preference) {
+            sources.append(source)
+        }
+        for target in TabApplication.allCases where UserDefaults.standard.bool(forKey: target.preference) {
+            sources.append(AccessibilityTabSource(target: target))
+        }
         return sources
     }
 

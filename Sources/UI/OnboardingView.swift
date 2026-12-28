@@ -39,9 +39,7 @@ struct OnboardingView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.large)
 
-                SettingsLink {
-                    Text("Settings")
-                }
+                Button("Settings") { SettingsWindow.show() }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
             }

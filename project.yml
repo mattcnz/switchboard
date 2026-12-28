@@ -32,7 +32,7 @@ targets:
         CFBundleVersion: '3'
         CFBundleShortVersionString: '0.2.0'
         NSAccessibilityUsageDescription: Switchboard needs Accessibility access to list and switch between your open windows.
-        NSAppleEventsUsageDescription: Switchboard uses Apple Events to switch tabs in Chrome, Safari, and Terminal.
+        NSAppleEventsUsageDescription: Switchboard uses Apple Events to switch tabs in Chrome, Safari, Terminal, Brave, and Edge.
         NSHumanReadableCopyright: Copyright © 2026 Matt Milliken. All rights reserved.
     entitlements:
       path: Switchboard.entitlements
@@ -57,6 +57,7 @@ targets:
     sources:
       - Tests
       - Sources/Search
+      - Sources/UI/PaletteLayout.swift
     settings:
       base:
         SWIFT_VERSION: '5.0'

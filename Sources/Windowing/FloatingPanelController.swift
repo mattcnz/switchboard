@@ -2,15 +2,40 @@ import AppKit
 import SwiftUI
 
 final class FloatingPanel: NSPanel {
+    weak var palette: PaletteViewModel?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard let palette, palette.editingTagsFor == nil,
+              event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command else {
+            return super.performKeyEquivalent(with: event)
+        }
+        switch event.charactersIgnoringModifiers {
+        case "p": if !event.isARepeat { palette.togglePin() }
+        case "t": if !event.isARepeat { palette.editTags() }
+        default: return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+
+    var onCancel: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, let onCancel {
+            onCancel()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 }
 
 @MainActor
 final class PaletteMetrics: ObservableObject {
-    @Published var thumbnailWidth: CGFloat
-    init(thumbnailWidth: CGFloat) {
-        self.thumbnailWidth = thumbnailWidth
+    @Published var panelWidth: CGFloat
+    init(panelWidth: CGFloat) {
+        self.panelWidth = panelWidth
     }
 }
 
@@ -35,6 +60,9 @@ private enum PanelSizeStore {
 @MainActor
 final class FloatingPanelController {
     private var panel: FloatingPanel?
+    private var preferredHeight: CGFloat = 0
+    private var resizing: Task<Void, Never>?
+    private var loading: Task<Void, Never>?
     // Per-panel block observers; removed in hide() so reopening doesn't
     // accumulate one pair per palette open.
     private var panelObservers: [NSObjectProtocol] = []
@@ -84,7 +112,8 @@ final class FloatingPanelController {
         size.width = min(max(size.width, minSize.width), maxSize.width)
         size.height = min(max(size.height, minSize.height), maxSize.height)
 
-        let metrics = PaletteMetrics(thumbnailWidth: PaletteLayout.thumbnailWidth(forPanelWidth: size.width))
+        preferredHeight = size.height
+        let metrics = PaletteMetrics(panelWidth: size.width)
 
         let contentView = CommandPaletteView(
             viewModel: viewModel,
@@ -92,7 +121,8 @@ final class FloatingPanelController {
             metrics: metrics,
             previewsRequested: previewsRequested(),
             thumbnailProvider: thumbnailProvider,
-            onDismiss: { [weak self] in self?.hide() }
+            onDismiss: { [weak self] in self?.hide() },
+            onLayout: { [weak self] layout in self?.fit(layout) }
         )
 
         let panel = FloatingPanel(
@@ -101,7 +131,8 @@ final class FloatingPanelController {
             backing: .buffered,
             defer: false
         )
-        panel.minSize = minSize
+        panel.palette = viewModel
+        panel.minSize = NSSize(width: minSize.width, height: 200)
         panel.maxSize = maxSize
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
@@ -110,11 +141,12 @@ final class FloatingPanelController {
         panel.titlebarAppearsTransparent = true
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = false  // shadow handled in SwiftUI view
+        panel.hasShadow = true
         panel.isReleasedWhenClosed = false
 
         let hosting = NSHostingView(rootView: contentView)
-        hosting.layer?.cornerRadius = 16
+        hosting.sizingOptions = []
+        hosting.layer?.cornerRadius = PaletteLayout.cornerRadius
         hosting.layer?.masksToBounds = true
         panel.contentView = hosting
 
@@ -138,21 +170,60 @@ final class FloatingPanelController {
             forName: NSWindow.didEndLiveResizeNotification,
             object: panel,
             queue: .main
-        ) { [weak panel] _ in
+        ) { [weak self, weak panel] _ in
             guard let panel else { return }
-            let newSize = panel.frame.size
-            Task { @MainActor in
-                PanelSizeStore.save(newSize)
-                metrics.thumbnailWidth = PaletteLayout.thumbnailWidth(forPanelWidth: newSize.width)
+            Task { @MainActor [weak self] in
+                guard let self, self.panel === panel else { return }
+                let size = panel.frame.size
+                metrics.panelWidth = size.width
+                if panel.palette?.query.isEmpty == true {
+                    self.preferredHeight = max(minSize.height, size.height)
+                }
+                PanelSizeStore.save(NSSize(width: size.width, height: self.preferredHeight))
             }
         })
 
-        Task {
+        loading = Task {
             await viewModel.loadItems()
         }
     }
 
+    private func fit(_ layout: PaletteLayout) {
+        // A keystroke can reverse the resize before the preceding frame
+        // has changed. Cancel first, even if the new target already fits.
+        resizing?.cancel()
+        guard let panel, !panel.inLiveResize else { return }
+        let start = panel.frame
+        var target = layout.frame(from: start, preferredHeight: preferredHeight)
+        if let screen = panel.screen {
+            target.origin.y = max(target.minY, screen.visibleFrame.minY)
+        }
+        guard start != target else { return }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            panel.setFrame(target, display: true)
+            return
+        }
+        resizing = Task { @MainActor in
+            let began = CACurrentMediaTime()
+            while !Task.isCancelled && !panel.inLiveResize {
+                let progress = min(1, (CACurrentMediaTime() - began) / 0.14)
+                let remaining = pow(1 - progress, 3)
+                let height = target.height + ((start.height - target.height) * remaining).rounded()
+                let top = target.maxY + ((start.maxY - target.maxY) * remaining).rounded()
+                panel.setFrame(NSRect(x: target.minX, y: top - height, width: target.width, height: height),
+                               display: true)
+                if progress == 1 { break }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
     func hide() {
+        guard panel != nil else { return }
+        resizing?.cancel()
+        resizing = nil
+        loading?.cancel()
+        loading = nil
         panelObservers.forEach(NotificationCenter.default.removeObserver)
         panelObservers.removeAll()
         panel?.close()

@@ -15,6 +15,7 @@ final class FocusTracker {
     private(set) var mruWindowIDs: [String] = []
     // Kept in sync on focus changes so filtering never rebuilds it per keystroke.
     private(set) var mruRanks: [String: Int] = [:]
+    private var windows: [String: AXUIElement] = [:]
     private var observers: [pid_t: AXObserver] = [:]
     private var started = false
     private let maxEntries = 60
@@ -64,10 +65,29 @@ final class FocusTracker {
     // palette is up) — the one place they never want to switch to.
     var currentWindowID: String? { mruWindowIDs.first }
 
+    // Resolve just the requested window. A quick tap should never wait for
+    // an inventory of every running app. Closed windows drop out on demand.
+    func resolve(_ id: String) -> SwitchItem? {
+        guard let window = windows[id] else { return nil }
+        var pid: pid_t = 0
+        var role: CFTypeRef?
+        guard AXUIElementGetPid(window, &pid) == .success,
+              let app = NSRunningApplication(processIdentifier: pid),
+              AXUIElementCopyAttributeValue(window, kAXRoleAttribute as CFString, &role) == .success,
+              role as? String == kAXWindowRole as String else {
+            windows[id] = nil
+            mruWindowIDs.removeAll { $0 == id }
+            rebuildRanks()
+            return nil
+        }
+        return WindowScanner.item(for: window, in: app)
+    }
+
     private func rebuildRanks() {
         var ranks: [String: Int] = [:]
         for (index, id) in mruWindowIDs.enumerated() { ranks[id] = index }
         mruRanks = ranks
+        windows = windows.filter { ranks[$0.key] != nil }
     }
 
     // MARK: Private
@@ -118,6 +138,7 @@ final class FocusTracker {
               let ref else { return }
         let window = unsafeBitCast(ref, to: AXUIElement.self)
         let id = "win:\(pid):\(CFHash(window))"
+        windows[id] = window
         mruWindowIDs.removeAll { $0 == id }
         mruWindowIDs.insert(id, at: 0)
         if mruWindowIDs.count > maxEntries {

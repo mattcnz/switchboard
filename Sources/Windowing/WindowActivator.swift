@@ -30,6 +30,15 @@ struct WindowActivator {
     }
 
     private func activateBrowserTab(_ item: SwitchItem) {
+        if let tab = item.axTab {
+            activateWindow(item)
+            if AXUIElementPerformAction(tab, kAXPressAction as CFString) != .success &&
+                AXUIElementSetAttributeValue(tab, kAXSelectedAttribute as CFString, kCFBooleanTrue) != .success {
+                NSSound.beep()
+            }
+            return
+        }
+
         let parts = item.id.split(separator: ":")
         guard parts.count >= 4,
               let windowID = Int(parts[2]),
@@ -38,18 +47,17 @@ struct WindowActivator {
         }
 
         let activated: Bool
-        switch String(parts[1]) {
-        case "chrome":
+        if let browser = ChromiumBrowser(rawValue: String(parts[1])) {
             let tabID = parts.count >= 5 ? Int(parts[4]) : nil
             activated = ChromeTabSource.activate(
-                tabID: tabID, windowID: windowID, tabIndex: tabIndex, tabTitle: item.title
+                browser: browser, tabID: tabID, windowID: windowID, tabIndex: tabIndex, tabTitle: item.title
             )
-        case "safari":
+        } else if parts[1] == "safari" {
             activated = SafariTabSource.activate(windowID: windowID, tabIndex: tabIndex)
-        case "terminal":
+        } else if parts[1] == "terminal" {
             let tty = parts.count >= 5 ? String(parts[4]) : nil
             activated = TerminalTabSource.activate(tty: tty, windowID: windowID, tabIndex: tabIndex)
-        default:
+        } else {
             return
         }
 

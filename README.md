@@ -1,19 +1,35 @@
 # Switchboard
 
-A fast, keyboard-driven window switcher for macOS. Press a hotkey, fuzzy-search across every open window and browser tab, hit Enter to jump straight to it
+A keyboard-driven window switcher for macOS. Press Option + Space, type part of a window or tab title, then press Return to switch.
+
+## Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| Option + Space | Search windows and tabs |
+| Option + Tab | Switch to the previous window |
+| Hold Option and repeat Tab | Cycle through recently focused windows. Release Option to switch or press Esc in the preview to cancel |
+| Command + P | Pin or unpin the selected result |
+| Command + T | Edit tags on the selected result. Return saves and Esc cancels |
+| Arrow keys | Select a result |
+
+Both global shortcuts can be changed or cleared in Settings. Quick switching uses the windows you’ve focused since starting Switchboard. It skips the current window and ignores pins.
 
 ## Features
 
 - **Universal search** — fuzzy-matches by app name and window title across all your open windows
-- **Browser tab search** — searches Chrome and Safari tabs alongside windows, and jumps straight to the matching tab
-- **Terminal tab search** — same for Terminal.app tabs
+- **Tab search** — Chrome, Safari and Terminal tabs appear alongside open windows
+- **Additional tabs** — enable Brave, Edge, VS Code, Cursor, Finder, Firefox, iTerm2, Ghostty, Figma or Notion individually in Settings. Accessibility-based support is experimental and depends on which tab controls each app exposes
+- **Favourites** — pinned items come first when the search field is empty
+- **Project tags** — add tags separated by spaces or commas. Search for `#work`, combine tags with `#work #release`, or narrow by title with `#work login`. Type `#` to see all tagged results. Clear the tag field and press Return to remove tags
 - **Live window previews** — see a thumbnail of each window before you switch
 - **Recency-aware ranking** — windows and tabs you actually use rise to the top over time
-- **Global hotkey** — `Option + Space` by default, rebindable in Settings
+
+Pins and tags apply to open items. Switchboard remembers them when it can match the same URL, project or title again. Identical matches share tags and pins. Browser and terminal windows with temporary IDs and Terminal.app tabs keep their favourites for the current Switchboard session.
 
 ## Privacy
 
-Switchboard makes no network calls. There is no telemetry, no analytics, no update-checker phoning home — the binary is entirely local-only. Everything it reads (window titles, tab titles, tab URLs) stays on your machine and is used only to build the search index in memory.
+Switchboard makes no network calls. There is no telemetry, no analytics, no update-checker phoning home — the binary is entirely local-only. Search and ranking run on your Mac. Local preferences store recent selections, including search terms and identifiers derived from titles and URLs. Saved pins and tags use hashed identifiers.
 
 ## Permissions
 
@@ -21,15 +37,15 @@ Switchboard asks for a few macOS permissions on first launch. Each one maps to a
 
 | Permission | Why |
 |---|---|
-| **Accessibility** | Lists your open windows and focuses the one you pick |
-| **Automation** (Apple Events) | Reads and switches tabs in Chrome, Safari, and Terminal |
+| **Accessibility** | Lists and focuses windows and reads supported tab bars. Opting into Firefox or Electron apps can enable their accessibility trees |
+| **Automation** (Apple Events) | Reads and switches tabs in Chrome, Safari, Terminal, Brave and Edge |
 | **Screen Recording** | Generates the live window preview thumbnails |
 
 ## Installation
 
 1. Download the latest `Switchboard.dmg` from [Releases](../../releases)
 2. Open the DMG and drag Switchboard into `/Applications`
-3. Launch it — since it's a menu-bar-less background app (`LSUIElement`), it won't show a Dock icon or window on its own
+3. Launch it and look for the grid icon in the menu bar. Switchboard has no Dock icon
 4. Grant permissions when prompted
 5. Press `Option + Space` to open the palette
 
